@@ -8,9 +8,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/opwerm/mcp/tool"
 )
 
 // Logger is the process logger: JSON lines on w. It also becomes the default
@@ -57,7 +60,8 @@ const readyTimeout = 2 * time.Second
 //
 // /healthz is liveness: the process answers. It asks nobody else, because a
 // restart does not repair a dependency. /readyz calls ready, which should
-// fail only when no tool could work.
+// fail only when no tool could work; nil means always ready. Its error is
+// logged through tool.Reason.
 func Ops(log *slog.Logger, ready func(context.Context) error) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -66,10 +70,12 @@ func Ops(log *slog.Logger, ready func(context.Context) error) *http.ServeMux {
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 		defer cancel()
-		if err := ready(ctx); err != nil {
-			log.Warn("not ready", "error", err.Error())
-			http.Error(w, "not ready", http.StatusServiceUnavailable)
-			return
+		if ready != nil {
+			if err := ready(ctx); err != nil {
+				log.Warn("not ready", "error", tool.Reason(err))
+				http.Error(w, "not ready", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		_, _ = io.WriteString(w, "ok\n")
 	})
@@ -121,11 +127,17 @@ func Run(ctx context.Context, log *slog.Logger, grace time.Duration, listeners .
 
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()
+	// All at once: one after another, the later listeners would still accept
+	// requests while the first one drains.
+	var wg sync.WaitGroup
 	for i, srv := range servers {
-		if err := srv.Shutdown(shutdown); err != nil {
-			log.Warn("requests did not finish in time; closing them", "listener", listeners[i].Name)
-			_ = srv.Close()
-		}
+		wg.Go(func() {
+			if err := srv.Shutdown(shutdown); err != nil {
+				log.Warn("requests did not finish in time; closing them", "listener", listeners[i].Name)
+				_ = srv.Close()
+			}
+		})
 	}
+	wg.Wait()
 	return first
 }
