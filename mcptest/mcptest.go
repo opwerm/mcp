@@ -4,7 +4,10 @@ package mcptest
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -41,6 +44,24 @@ func ConnectServer(t *testing.T, s *mcp.Server) *Client {
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	return &Client{t: t, session: cs}
+}
+
+// SurvivesRestart checks that a client which connected before a restart is
+// still served after it: the server holds no session. newHandler is called
+// once per "process", and path is the MCP endpoint on it.
+func SurvivesRestart(t *testing.T, path string, newHandler func() http.Handler) {
+	t.Helper()
+	var current atomic.Value
+	current.Store(newHandler())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current.Load().(http.Handler).ServeHTTP(w, r)
+	}))
+	// Registered before the client's cleanup, so it runs after it.
+	t.Cleanup(srv.Close)
+	c := Connect(t, srv.URL+path)
+	c.Tools()
+	current.Store(newHandler())
+	c.Tools()
 }
 
 // Tools returns the tools by name.
