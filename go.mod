@@ -1,4 +1,4 @@
-module github.com/opwerm/mcp-kit
+module github.com/opwerm/mcp
 
 go 1.27.0
 
