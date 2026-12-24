@@ -1,0 +1,26 @@
+{{- if .Values.httpRoute.enabled }}
+{{- $r := .Values.httpRoute }}
+{{- $name := include "mcp-lib.fullname" . }}
+{{- $admin := dict "url" .Values.auth.adminResourceUrl "port" .Values.service.adminPort "timeout" $r.timeouts.request }}
+{{- $read := dict "url" .Values.auth.readResourceUrl "port" .Values.service.port "timeout" $r.timeouts.request }}
+{{ include "mcp-lib.httpRoute" (dict "root" . "resources" (list $admin $read)) }}
+{{- if $r.sessionAffinity.enabled }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ $name }}-session-affinity
+  labels: {{- include "mcp-lib.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ default $name $r.name }}
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Headers
+      headers:
+        - name: {{ $r.sessionAffinity.headerName }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,4 @@
+{{- if .Values.httpRoute.enabled }}
+{{- $upload := dict "matches" (list (dict "path" (dict "type" "PathPrefix" "value" (printf "%s/upload" (include "mcp-lib.urlPath" .Values.auth.resourceUrl))))) "timeouts" (dict "request" .Values.upload.timeout) "backendRefs" (list (dict "group" "" "kind" "Service" "name" (include "mcp-lib.fullname" .) "port" (int .Values.service.uploadPort) "weight" 1)) }}
+{{ include "mcp-lib.httpRoute" (dict "root" . "extraRules" (list $upload) "resources" (list (dict "url" .Values.auth.resourceUrl "port" .Values.service.port "bareMetadata" true))) }}
+{{- end }}

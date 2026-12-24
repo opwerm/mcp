@@ -1,0 +1,169 @@
+{{- include "mcp-lib.validate" (dict "root" . "urls" (dict "auth.readResourceUrl" .Values.auth.readResourceUrl "auth.adminResourceUrl" .Values.auth.adminResourceUrl)) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-lib.fullname" . }}
+  labels: {{- include "mcp-lib.labels" . | nindent 4 }}
+  {{- with .Values.deploymentAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- $history := .Values.history | default dict }}
+  {{- $rolling := and $history.existingClaim (not .Values.forceRecreate) }}
+  {{- if $rolling }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  {{- else }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels: {{- include "mcp-lib.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "mcp-lib.selectorLabels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "mcp-lib.fullname" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: mail-mcp
+          image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: ACCOUNTS_FILE
+              value: /etc/mail-mcp/accounts.yaml
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: LEASE_NAME
+              value: {{ include "mcp-lib.fullname" . }}
+            - name: TRANSPORT
+              value: http
+            - name: ADDR
+              value: {{ "127.0.0.1:8081" | quote }}
+            - name: OPS_ADDR
+              value: {{ ":9090" | quote }}
+            - name: APPROVAL_MODE
+              value: {{ .Values.approval.mode | default "client" | quote }}
+            - name: CACHE_DIR
+              value: /var/cache/mail-mcp/store
+            - name: HISTORY_DIR
+              value: /var/lib/mail-mcp/history/data
+            {{- if .Values.pdfExtractor.enabled }}
+            - name: PDF_EXTRACTOR_SOCKET
+              value: /run/pdftext/pdftext.sock
+            - name: PDF_STAGE_DIR
+              value: /var/lib/mail-mcp/pdf-stage
+            {{- end }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          ports:
+            - name: ops
+              containerPort: {{ "9090" }}
+              protocol: TCP
+          {{- include "mcp-lib.opsProbes" (dict "startup" true) | nindent 10 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: accounts
+              mountPath: /etc/mail-mcp
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/mail-mcp
+            - name: history
+              mountPath: /var/lib/mail-mcp/history
+            - name: tmp
+              mountPath: /tmp
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- if .Values.pdfExtractor.enabled }}
+            - name: pdftext-socket
+              mountPath: /run/pdftext
+            - name: pdftext-stage
+              mountPath: /var/lib/mail-mcp/pdf-stage
+            {{- end }}
+        {{- include "mcp-lib.proxyContainer" (dict "root" . "name" "proxy-read" "port" 8080 "portName" "http" "url" .Values.auth.readResourceUrl "upstream" "http://127.0.0.1:8081/mcp" "preStop" 5) | nindent 8 }}
+        {{- include "mcp-lib.proxyContainer" (dict "root" . "name" "proxy-admin" "port" 8082 "portName" "admin" "url" .Values.auth.adminResourceUrl "upstream" "http://127.0.0.1:8081/mcp-admin" "preStop" 5) | nindent 8 }}
+        {{- if .Values.pdfExtractor.enabled }}
+        - name: pdftext
+          image: "{{ .Values.pdfExtractor.image.registry }}/{{ .Values.pdfExtractor.image.repository }}:{{ .Values.pdfExtractor.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.pdfExtractor.image.pullPolicy }}
+          args:
+            - --socket=/run/pdftext/pdftext.sock
+            - --root=/stage
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+            seccompProfile: {type: RuntimeDefault}
+          resources: {{- toYaml .Values.pdfExtractor.resources | nindent 12 }}
+          volumeMounts:
+            - name: pdftext-stage
+              mountPath: /stage
+              readOnly: true
+            - name: pdftext-socket
+              mountPath: /run/pdftext
+        {{- end }}
+      volumes:
+        - name: accounts
+          secret:
+            secretName: {{ .Values.accounts.existingSecret }}
+            defaultMode: 0400
+        - name: cache
+          persistentVolumeClaim:
+            claimName: {{ include "mcp-lib.fullname" . }}-cache
+        - name: history
+          {{- $h := .Values.history | default dict }}
+          {{- if $h.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $h.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3607}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+        {{- if .Values.pdfExtractor.enabled }}
+        - name: pdftext-socket
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: pdftext-stage
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- $aff := .Values.affinity | default dict | deepCopy }}
+      {{- if and $rolling (not $aff.podAffinity) }}
+            {{- $_ := set $aff "podAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict "topologyKey" "kubernetes.io/hostname" "labelSelector" (dict "matchLabels" (include "mcp-lib.selectorLabels" . | fromYaml))))) }}
+      {{- end }}
+      {{- with $aff }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

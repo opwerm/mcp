@@ -1,0 +1,13 @@
+apiVersion: v2
+name: netbox-mcp
+description: Model Context Protocol server for a NetBox inventory
+type: application
+version: 1.3.0
+appVersion: "1.3.0"
+home: https://github.com/excavador/netbox-mcp
+sources:
+  - https://github.com/excavador/netbox-mcp
+maintainers:
+  - name: Oleg Tsarev
+    email: oleg@tsarev.id
+keywords: [mcp, netbox, inventory]

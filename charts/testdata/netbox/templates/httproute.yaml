@@ -1,0 +1,3 @@
+{{- if .Values.httpRoute.enabled }}
+{{ include "mcp-lib.httpRoute" (dict "root" . "resources" (list (dict "url" .Values.auth.resourceUrl "port" .Values.service.port))) }}
+{{- end }}

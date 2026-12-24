@@ -1,0 +1,10 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $nb := .Values.networkPolicy.egress.netbox }}
+{{- $ports := list }}
+{{- range $p := $nb.ports | default (list (include "mcp-lib.urlPort" .Values.netbox.url)) }}
+{{- $ports = append $ports (dict "port" (int $p) "protocol" "TCP") }}
+{{- end }}
+{{- $rule := dict "ports" $ports }}
+{{- with $nb.to }}{{ $_ := set $rule "to" . }}{{ end }}
+{{ include "mcp-lib.networkPolicy" (dict "root" . "ingressPorts" (list .Values.service.port) "upstreams" (list $rule)) }}
+{{- end }}

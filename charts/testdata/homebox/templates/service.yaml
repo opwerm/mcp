@@ -1,0 +1,1 @@
+{{ include "mcp-lib.service" (dict "root" . "ports" (list (dict "name" "http" "port" .Values.service.port) (dict "name" "upload" "port" .Values.service.uploadPort))) }}

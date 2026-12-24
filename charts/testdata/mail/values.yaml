@@ -1,0 +1,109 @@
+image:
+  registry: ghcr.io
+  repository: excavador/mail-mcp
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+accounts:
+  existingSecret: ""
+
+service:
+  type: ClusterIP
+  port: 8080       # the read proxy
+  adminPort: 8082  # the admin proxy
+
+auth:
+  issuerUrl: ""
+  readResourceUrl: ""
+  adminResourceUrl: ""
+  scope: openid
+
+proxy:
+  image:
+    repository: ghcr.io/truvity/sluis/resource-proxy
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  runAsUser: 65532
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 96Mi
+
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}
+      podSelector:
+        matchLabels: {app.kubernetes.io/name: envoy}
+  egress:
+    dns: []
+    https: []
+    imap:
+      - ports:
+          - {port: 993, protocol: TCP}
+  extraEgress: []
+
+httpRoute:
+  enabled: false
+  name: ""
+  parentRefs: []
+  hostnames: []
+  annotations: {}
+  labels: {}
+  timeouts:
+    request: 180s
+  sessionAffinity:
+    enabled: true
+    headerName: Mcp-Session-Id
+
+cache:
+  storageClass: nvme
+  size: 20Gi
+
+history:
+  existingClaim: ""
+
+forceRecreate: false
+
+approval:
+  mode: client
+
+pdfExtractor:
+  enabled: false
+  image:
+    registry: ghcr.io
+    repository: excavador/mail-mcp-pdftext
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: "1", memory: 512Mi}
+
+resources:
+  requests: {cpu: 20m, memory: 64Mi}
+  limits: {memory: 128Mi}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: ["ALL"]}
+
+deploymentAnnotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

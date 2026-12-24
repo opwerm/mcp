@@ -1,0 +1,82 @@
+image:
+  registry: ghcr.io
+  repository: excavador/homebox-mcp
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+homebox:
+  url: ""
+  existingSecret: ""
+  existingSecretTokenKey: token
+  timeout: 30s
+
+service:
+  type: ClusterIP
+  port: 8080
+  uploadPort: 8082
+
+auth:
+  issuerUrl: ""
+  resourceUrl: ""
+  scope: openid
+
+proxy:
+  image:
+    repository: ghcr.io/truvity/sluis/resource-proxy
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  runAsUser: 65532
+  maxRequestBytes: 16777216
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+upload:
+  maxBytes: 10485760
+  ttl: 10m
+  timeout: 15m
+
+resources:
+  requests: {cpu: 20m, memory: 64Mi}
+  limits: {memory: 128Mi}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: ["ALL"]}
+
+deploymentAnnotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+
+networkPolicy:
+  enabled: true
+  ingressFrom: []
+  egress:
+    https: []
+    dns: []
+    homebox:
+      to: []
+      ports: []
+  extraEgress: []
+
+httpRoute:
+  enabled: false
+  name: ""
+  parentRefs: []
+  hostnames: []
+  annotations: {}
+  labels: {}

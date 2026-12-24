@@ -1,0 +1,10 @@
+{{- /* Turns the rendered manifests in files/input.yaml into one line of JSON
+       per object, so that the Go test compares objects without a YAML library. */}}
+{{- range regexSplit "(?m)^---$" (.Files.Get "files/input.yaml") -1 }}
+{{- $o := . | fromYaml }}
+{{- if $o.Error }}{{ fail $o.Error }}{{ end }}
+{{- if $o }}
+---
+{{ toJson $o }}
+{{- end }}
+{{- end }}

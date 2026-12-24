@@ -1,0 +1,14 @@
+netbox: {url: "http://netbox.netbox.svc:8000", existingSecret: netbox-token}
+auth:
+  issuerUrl: https://access.example
+  resourceUrl: https://mcp.example/netbox
+httpRoute:
+  enabled: true
+  parentRefs: [{name: mcp, namespace: gateway}]
+  hostnames: [mcp.example]
+networkPolicy:
+  ingressFrom: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
+  egress:
+    dns: [{ipBlock: {cidr: 192.0.2.53/32}}]
+proxy:
+  image: {tag: "1.84.0", digest: "sha256:adf1c78e983f9c5f9b6eed362cd02b6ce4a6c814ff561894c25bd48e6fb98a89"}

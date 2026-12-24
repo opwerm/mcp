@@ -1,0 +1,74 @@
+image:
+  registry: ghcr.io
+  repository: excavador/netbox-mcp
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+netbox:
+  url: ""
+  existingSecret: ""
+  existingSecretTokenKey: token
+
+service:
+  type: ClusterIP
+  port: 8080
+
+auth:
+  issuerUrl: ""
+  resourceUrl: ""
+  scope: openid
+
+proxy:
+  image:
+    repository: ghcr.io/truvity/sluis/resource-proxy
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  runAsUser: 65532
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 96Mi}
+
+networkPolicy:
+  enabled: true
+  ingressFrom: []
+  egress:
+    dns: []
+    https: []
+    netbox:
+      to: []
+      ports: []
+  extraEgress: []
+
+httpRoute:
+  enabled: false
+  name: ""
+  parentRefs: []
+  hostnames: []
+  annotations: {}
+  labels: {}
+
+resources:
+  requests: {cpu: 20m, memory: 64Mi}
+  limits: {memory: 128Mi}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: ["ALL"]}
+
+deploymentAnnotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

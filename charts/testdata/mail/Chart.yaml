@@ -1,0 +1,13 @@
+apiVersion: v2
+name: mail-mcp
+description: Model Context Protocol server for mailboxes over IMAP
+type: application
+version: 1.1.0
+appVersion: "1.1.0"
+home: https://github.com/excavador/mail-mcp
+sources:
+  - https://github.com/excavador/mail-mcp
+maintainers:
+  - name: Oleg Tsarev
+    email: oleg@tsarev.id
+keywords: [mcp, mail, imap]

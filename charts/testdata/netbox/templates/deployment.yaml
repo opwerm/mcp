@@ -1,0 +1,57 @@
+{{- include "mcp-lib.validate" (dict "root" . "urls" (dict "auth.resourceUrl" .Values.auth.resourceUrl)) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-lib.fullname" . }}
+  labels: {{- include "mcp-lib.labels" . | nindent 4 }}
+  {{- with .Values.deploymentAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels: {{- include "mcp-lib.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "mcp-lib.selectorLabels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: netbox-mcp
+          image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: NETBOX_URL
+              value: {{ .Values.netbox.url | quote }}
+            - name: NETBOX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.netbox.existingSecret }}
+                  key: {{ .Values.netbox.existingSecretTokenKey }}
+            - name: TRANSPORT
+              value: http
+            - name: ADDR
+              value: {{ "127.0.0.1:8081" | quote }}
+            - name: OPS_ADDR
+              value: {{ "0.0.0.0:9090" | quote }}
+          ports:
+            - name: ops
+              containerPort: {{ "9090" }}
+              protocol: TCP
+          {{- include "mcp-lib.opsProbes" nil | nindent 10 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+        {{- include "mcp-lib.proxyContainer" (dict "root" . "name" "proxy" "port" .Values.service.port "portName" "http" "url" .Values.auth.resourceUrl "upstream" "http://127.0.0.1:8081/mcp" "periods" (dict "liveness" 20 "readiness" 10)) | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

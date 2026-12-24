@@ -1,0 +1,483 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-mail-mcp
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mail-mcp
+      app.kubernetes.io/instance: t
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: envoy
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8082
+          protocol: TCP
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+      to:
+        - ipBlock:
+            cidr: 192.0.2.0/24
+    - ports:
+      - port: 993
+        protocol: TCP
+    - ports:
+      - port: 143
+        protocol: TCP
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: t-mail-mcp
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: t-mail-mcp-cache
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: nvme
+  resources:
+    requests:
+      storage: 20Gi
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: t-mail-mcp-leader
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [t-mail-mcp]
+    verbs: [get, update, patch]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: t-mail-mcp-leader
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: t-mail-mcp-leader
+subjects:
+  - kind: ServiceAccount
+    name: t-mail-mcp
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-mail-mcp
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+    - name: admin
+      port: 8082
+      targetPort: admin
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-mail-mcp
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mail-mcp
+      app.kubernetes.io/instance: t
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mail-mcp
+        app.kubernetes.io/instance: t
+    spec:
+      serviceAccountName: t-mail-mcp
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mail-mcp
+          image: "ghcr.io/excavador/mail-mcp:1.1.0"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          env:
+            - name: ACCOUNTS_FILE
+              value: /etc/mail-mcp/accounts.yaml
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: LEASE_NAME
+              value: t-mail-mcp
+            - name: TRANSPORT
+              value: http
+            - name: ADDR
+              value: "127.0.0.1:8081"
+            - name: OPS_ADDR
+              value: ":9090"
+            - name: APPROVAL_MODE
+              value: "client"
+            - name: CACHE_DIR
+              value: /var/cache/mail-mcp/store
+            - name: HISTORY_DIR
+              value: /var/lib/mail-mcp/history/data
+            - name: PDF_EXTRACTOR_SOCKET
+              value: /run/pdftext/pdftext.sock
+            - name: PDF_STAGE_DIR
+              value: /var/lib/mail-mcp/pdf-stage
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          ports:
+            - name: ops
+              containerPort: 9090
+              protocol: TCP
+          startupProbe:
+            httpGet: {path: /healthz, port: ops}
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: ops}
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /healthz, port: ops}
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 20m
+              memory: 64Mi
+          volumeMounts:
+            - name: accounts
+              mountPath: /etc/mail-mcp
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/mail-mcp
+            - name: history
+              mountPath: /var/lib/mail-mcp/history
+            - name: tmp
+              mountPath: /tmp
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            - name: pdftext-socket
+              mountPath: /run/pdftext
+            - name: pdftext-stage
+              mountPath: /var/lib/mail-mcp/pdf-stage
+        - name: proxy-read
+          image: "ghcr.io/truvity/sluis/resource-proxy:1.84.0@sha256:adf1c78e983f9c5f9b6eed362cd02b6ce4a6c814ff561894c25bd48e6fb98a89"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+            seccompProfile: {type: RuntimeDefault}
+          env:
+            - name: LISTEN
+              value: ":8080"
+            - name: UPSTREAM
+              value: "http://127.0.0.1:8081/mcp"
+            - name: ISSUER_URL
+              value: "https://access.example:8443"
+            - name: RESOURCE_URL
+              value: "https://mcp.example/mail"
+            - name: SCOPE
+              value: "openid"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          resources:
+            limits:
+              memory: 96Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+        - name: proxy-admin
+          image: "ghcr.io/truvity/sluis/resource-proxy:1.84.0@sha256:adf1c78e983f9c5f9b6eed362cd02b6ce4a6c814ff561894c25bd48e6fb98a89"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+            seccompProfile: {type: RuntimeDefault}
+          env:
+            - name: LISTEN
+              value: ":8082"
+            - name: UPSTREAM
+              value: "http://127.0.0.1:8081/mcp-admin"
+            - name: ISSUER_URL
+              value: "https://access.example:8443"
+            - name: RESOURCE_URL
+              value: "https://mcp.example/mail-admin"
+            - name: SCOPE
+              value: "openid"
+          ports:
+            - name: admin
+              containerPort: 8082
+              protocol: TCP
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: admin}
+          readinessProbe:
+            httpGet: {path: /readyz, port: admin}
+          resources:
+            limits:
+              memory: 96Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+        - name: pdftext
+          image: "ghcr.io/excavador/mail-mcp-pdftext:1.1.0"
+          imagePullPolicy: IfNotPresent
+          args:
+            - --socket=/run/pdftext/pdftext.sock
+            - --root=/stage
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: pdftext-stage
+              mountPath: /stage
+              readOnly: true
+            - name: pdftext-socket
+              mountPath: /run/pdftext
+      volumes:
+        - name: accounts
+          secret:
+            secretName: mail-accounts
+            defaultMode: 0400
+        - name: cache
+          persistentVolumeClaim:
+            claimName: t-mail-mcp-cache
+        - name: history
+          persistentVolumeClaim:
+            claimName: mail-history
+        - name: tmp
+          emptyDir: {}
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3607}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+        - name: pdftext-socket
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: pdftext-stage
+          emptyDir:
+            sizeLimit: 64Mi
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: t
+                app.kubernetes.io/name: mail-mcp
+            topologyKey: kubernetes.io/hostname
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: t-mail-mcp-session-affinity
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: t-mail-mcp
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Headers
+      headers:
+        - name: Mcp-Session-Id
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: t-mail-mcp
+  labels:
+    app.kubernetes.io/name: mail-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: mail-mcp-1.1.0
+    team: x
+  annotations:
+    a: b
+spec:
+  parentRefs:
+    - name: mcp
+      namespace: gateway
+  hostnames:
+    - mcp.example
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /mail-admin}
+      backendRefs:
+        - {group: "", kind: Service, name: t-mail-mcp, port: 8082, weight: 1}
+      timeouts: {request: 180s}
+    - matches:
+        - path: {type: Exact, value: /.well-known/oauth-protected-resource/mail-admin}
+      backendRefs:
+        - {group: "", kind: Service, name: t-mail-mcp, port: 8082, weight: 1}
+    - matches:
+        - path: {type: Exact, value: /mail-admin/.well-known/oauth-protected-resource}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplaceFullPath, replaceFullPath: /.well-known/oauth-protected-resource/mail-admin}
+      backendRefs:
+        - {group: "", kind: Service, name: t-mail-mcp, port: 8082, weight: 1}
+    - matches:
+        - path: {type: PathPrefix, value: /mail}
+      backendRefs:
+        - {group: "", kind: Service, name: t-mail-mcp, port: 8080, weight: 1}
+      timeouts: {request: 180s}
+    - matches:
+        - path: {type: Exact, value: /.well-known/oauth-protected-resource/mail}
+      backendRefs:
+        - {group: "", kind: Service, name: t-mail-mcp, port: 8080, weight: 1}
+    - matches:
+        - path: {type: Exact, value: /mail/.well-known/oauth-protected-resource}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplaceFullPath, replaceFullPath: /.well-known/oauth-protected-resource/mail}
+      backendRefs:
+        - {group: "", kind: Service, name: t-mail-mcp, port: 8080, weight: 1}

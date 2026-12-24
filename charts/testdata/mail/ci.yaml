@@ -1,0 +1,19 @@
+accounts: {existingSecret: mail-accounts}
+auth:
+  issuerUrl: https://access.example:8443
+  readResourceUrl: https://mcp.example/mail
+  adminResourceUrl: https://mcp.example/mail-admin
+httpRoute:
+  enabled: true
+  parentRefs: [{name: mcp, namespace: gateway}]
+  hostnames: [mcp.example]
+  annotations: {a: b}
+  labels: {team: x}
+history: {existingClaim: mail-history}
+pdfExtractor: {enabled: true}
+networkPolicy:
+  egress:
+    https: [{ipBlock: {cidr: 192.0.2.0/24}}]
+  extraEgress: [{ports: [{port: 143, protocol: TCP}]}]
+proxy:
+  image: {tag: "1.84.0", digest: "sha256:adf1c78e983f9c5f9b6eed362cd02b6ce4a6c814ff561894c25bd48e6fb98a89"}

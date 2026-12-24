@@ -1,0 +1,264 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-homebox-mcp
+  labels:
+    app.kubernetes.io/name: homebox-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.9.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: homebox-mcp-0.9.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: homebox-mcp
+      app.kubernetes.io/instance: t
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gateway
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8082
+          protocol: TCP
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:
+        - port: 443
+          protocol: TCP
+    - ports:
+        - port: 7745
+          protocol: TCP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-homebox-mcp
+  labels:
+    app.kubernetes.io/name: homebox-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.9.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: homebox-mcp-0.9.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: homebox-mcp
+    app.kubernetes.io/instance: t
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+    - name: upload
+      port: 8082
+      targetPort: upload
+      protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-homebox-mcp
+  labels:
+    app.kubernetes.io/name: homebox-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.9.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: homebox-mcp-0.9.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: homebox-mcp
+      app.kubernetes.io/instance: t
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: homebox-mcp
+        app.kubernetes.io/instance: t
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: homebox-mcp
+          image: "ghcr.io/excavador/homebox-mcp:0.9.0"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          env:
+            - name: HOMEBOX_URL
+              value: "http://homebox.homebox.svc:7745"
+            - name: HOMEBOX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-token
+                  key: token
+            - name: HOMEBOX_TIMEOUT
+              value: "30s"
+            - name: UPLOAD_MAX_BYTES
+              value: "10485760"
+            - name: UPLOAD_TTL
+              value: "10m"
+            - name: UPLOAD_TIMEOUT
+              value: "15m"
+            - name: TRANSPORT
+              value: http
+            - name: ADDR
+              value: "127.0.0.1:8081"
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: UPLOAD_ADDR
+              value: "$(POD_IP):8082"
+            - name: OPS_ADDR
+              value: ":9090"
+            - name: PUBLIC_URL
+              value: "https://mcp.example/homebox"
+          ports:
+            - name: upload
+              containerPort: 8082
+              protocol: TCP
+            - name: ops
+              containerPort: 9090
+              protocol: TCP
+          livenessProbe:
+            httpGet: {path: /healthz, port: ops}
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /healthz, port: ops}
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 20m
+              memory: 64Mi
+        - name: proxy
+          image: "ghcr.io/truvity/sluis/resource-proxy:1.84.0@sha256:adf1c78e983f9c5f9b6eed362cd02b6ce4a6c814ff561894c25bd48e6fb98a89"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LISTEN
+              value: ":8080"
+            - name: UPSTREAM
+              value: "http://127.0.0.1:8081/mcp"
+            - name: ISSUER_URL
+              value: "https://access.example"
+            - name: RESOURCE_URL
+              value: "https://mcp.example/homebox"
+            - name: SCOPE
+              value: "openid"
+            - name: MAX_REQUEST_BYTES
+              value: "16777216"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: t-homebox-mcp
+  labels:
+    app.kubernetes.io/name: homebox-mcp
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.9.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: homebox-mcp-0.9.0
+spec:
+  parentRefs:
+    - name: mcp
+      namespace: gateway
+  hostnames:
+    - mcp.example
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /homebox/upload
+      timeouts:
+        request: 15m
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: t-homebox-mcp
+          port: 8082
+          weight: 1
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /homebox
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: t-homebox-mcp
+          port: 8080
+          weight: 1
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /.well-known/oauth-protected-resource/homebox
+        - path:
+            type: Exact
+            value: /.well-known/oauth-protected-resource
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: t-homebox-mcp
+          port: 8080
+          weight: 1
+    - matches:
+        - path:
+            type: Exact
+            value: /homebox/.well-known/oauth-protected-resource
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /.well-known/oauth-protected-resource/homebox
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: t-homebox-mcp
+          port: 8080
+          weight: 1
