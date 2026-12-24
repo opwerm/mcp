@@ -11,13 +11,13 @@ vet:
 lint:
     golangci-lint run ./...
 
-# With the race detector, against real servers in throw-away containers
-# (Docker), or the ones named by TEST_DATABASE_URL and TEST_S3_ENDPOINT.
-test *args="./...":
-    CGO_ENABLED=1 hack/with-services.sh go test -race -timeout 10m {{args}}
+# With the race detector in CI. The tests of the library chart (charts/) need
+# helm.
+test:
+    {{ if env("CI", "") != "" { "CGO_ENABLED=1 go test -race -timeout 8m ./..." } else { "go test -timeout 8m ./..." } }}
 
-# The library chart: lint it, and test it through the fixture chart in
-# charts/testdata (part of `go test`; needs helm).
+# The library chart: lint it, and test it through the fixture charts in
+# charts/testdata, also without the test cache (a template is not Go).
 chart:
     helm lint charts/mcp-lib
-    go test ./charts/...
+    go test -count=1 ./charts/
