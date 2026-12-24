@@ -1,0 +1,41 @@
+# Runs on hive's own runners: the repository is private, and hosted minutes are
+# billed. No `goproxy:` input: the runner sets GOPROXY itself.
+#
+# No release workflow: a Go module is released by its tag.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    # id-token: the short-lived credential of the Go build cache.
+    permissions:
+      contents: read
+      id-token: write
+    uses: truvity/ci-workflows/.github/workflows/check.yaml@548b059471cd0c6d34bd7387782a7d4de7e7411d # v7.6.0
+    with:
+      runner: hive-arm64-go
+      small-runner: hive-arm64-8g
+      recipes: '["check"]'
+      go-cache-bucket: ${{ vars.CI_GOCACHE_S3_BUCKET }}
+      go-cache-region: ${{ vars.CI_GOCACHE_S3_REGION }}
+
+  # The one name that branch protection asks for.
+  check:
+    needs: [go]
+    if: always()
+    runs-on: hive-arm64-8g
+    timeout-minutes: 5
+    steps:
+      - run: '[ "${{ needs.go.result }}" = "success" ]'
