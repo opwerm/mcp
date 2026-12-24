@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Text from outside (messages, names, file names) was written by somebody
@@ -19,10 +20,12 @@ import (
 // maxLine caps one name-like value.
 const maxLine = 512
 
-// Line cleans a name-like value: one line, at most 512 characters.
-func Line(s string) string { return Cap(clean(s, false), maxLine) }
+// Line cleans a name-like value: one line, at most 512 characters. A name can
+// look like a fence tag too, so it is defused like a longer text.
+func Line(s string) string { return Cap(defuse(clean(s, false)), maxLine) }
 
-// Body cleans a longer text. Tabs and line breaks stay.
+// Body cleans a longer text. Tabs and line breaks stay. It does not fence:
+// use Fence.Wrap for text a model reads.
 func Body(s string) string { return clean(s, true) }
 
 func clean(s string, body bool) string {
@@ -40,11 +43,21 @@ func clean(s string, body bool) string {
 		case unicode.IsControl(r):
 		case r == 0x200d:
 			// The zero-width joiner holds emoji together; between letters it
-			// is invisible, so it stays only after a symbol.
-			if last := lastRune(b.String()); unicode.IsSymbol(last) || unicode.Is(unicode.Mn, last) {
+			// is invisible, so it stays only after an emoji part. ASCII
+			// symbols do not count: "<" is one, and a joiner after it would
+			// hide a fence tag from defuse.
+			last, _ := utf8.DecodeLastRuneInString(b.String())
+			if last > unicode.MaxASCII && (unicode.IsSymbol(last) || unicode.Is(unicode.Mn, last)) {
 				b.WriteRune(r)
 			}
-		case unicode.Is(unicode.Cf, r):
+		case r == 0xfe0e, r == 0xfe0f:
+			// Emoji or text presentation: after a symbol, or in a keycap.
+			last, _ := utf8.DecodeLastRuneInString(b.String())
+			if strings.ContainsRune("0123456789#*", last) ||
+				last > unicode.MaxASCII && (unicode.IsSymbol(last) || unicode.IsPunct(last)) {
+				b.WriteRune(r)
+			}
+		case unicode.Is(unicode.Cf, r), unicode.Is(invisible, r):
 		default:
 			b.WriteRune(r)
 		}
@@ -52,12 +65,18 @@ func clean(s string, body bool) string {
 	return b.String()
 }
 
-func lastRune(s string) rune {
-	var last rune
-	for _, r := range s[max(0, len(s)-4):] {
-		last = r
-	}
-	return last
+// invisible is what shows nothing and is not of category Cf: the other
+// variation selectors and the whole tag block (both can carry a hidden message
+// behind one visible character), the grapheme joiner and the Hangul fillers.
+var invisible = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x034f, Hi: 0x034f, Stride: 1},
+		{Lo: 0x115f, Hi: 0x1160, Stride: 1},
+		{Lo: 0x3164, Hi: 0x3164, Stride: 1},
+		{Lo: 0xfe00, Hi: 0xfe0d, Stride: 1},
+		{Lo: 0xffa0, Hi: 0xffa0, Stride: 1},
+	},
+	R32: []unicode.Range32{{Lo: 0xe0000, Hi: 0xe0fff, Stride: 1}},
 }
 
 // Cap cuts s to n characters and marks the cut.
@@ -74,7 +93,17 @@ func Cap(s string, n int) string {
 
 const fenceTag = "untrusted-content"
 
-var fenceLike = regexp.MustCompile(`(?i)<\s*/?\s*` + fenceTag)
+// fenceLike is the start of a tag a reader could take for a fence, also with
+// Unicode spaces or a bracket that looks like "<".
+var fenceLike = regexp.MustCompile(`(?i)[<＜﹤‹〈⟨〈][\s\p{Z}]*[/／⁄∕]?[\s\p{Z}]*` + fenceTag)
+
+// defuse breaks look-alike tags, also for a reader that ignores nonces.
+func defuse(s string) string {
+	return fenceLike.ReplaceAllStringFunc(s, func(m string) string {
+		_, n := utf8.DecodeRuneInString(m)
+		return "&lt;" + m[n:]
+	})
+}
 
 // Fence wraps third-party text of ONE tool result. The nonce is fresh for
 // every result, so the text cannot know it and cannot pose as the end of the
@@ -102,7 +131,6 @@ func (f Fence) Wrap(text string) string {
 	if text == "" {
 		return ""
 	}
-	// Defuse look-alike tags also for a reader that ignores nonces.
-	text = fenceLike.ReplaceAllStringFunc(text, func(m string) string { return "&lt;" + m[1:] })
+	text = defuse(text)
 	return "<" + fenceTag + ` nonce="` + f.nonce + "\">\n" + text + "\n</" + fenceTag + ` nonce="` + f.nonce + `">`
 }

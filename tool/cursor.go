@@ -34,7 +34,12 @@ func EncodeCursor(query, pos any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("cursor: %w", err)
 	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
+	c := base64.RawURLEncoding.EncodeToString(b)
+	// Better to fail here than to hand out a cursor DecodeCursor refuses.
+	if len(c) > maxCursor {
+		return "", fmt.Errorf("cursor: position is %d characters encoded, more than %d", len(c), maxCursor)
+	}
+	return c, nil
 }
 
 // DecodeCursor reads a cursor of the same query into pos. An empty cursor is
