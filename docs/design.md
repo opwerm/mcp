@@ -40,3 +40,7 @@ option nobody passes is not added.
   charts had. Differences between them that were accidental are gone.
 - The library's templates take a dict and return one object or container. A
   chart keeps its own Deployment: that is where the servers differ.
+- This module stays on its own and does not become a part of
+  [atoom](https://github.com/opwerm/atoom) (2026-12-26). It has no port and no
+  driver, and MCP changes fast: inside atoom every change of the protocol would
+  need an atoom release. The price is a second place to look.
