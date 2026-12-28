@@ -11,6 +11,9 @@ the copy is a security hole or an outage. Today that is:
 - **What leaves in errors and logs.** The client gets a fixed sentence. The log
   gets what the error's type says, never its text.
 - **Paging.** A cursor is a key in the results of one query, not an offset.
+- **Files.** Two or more servers give out or take files. A file goes by a
+  one-time link and one `curl`, never through the model. The link is the
+  credential, so a mistake in a copy of this code gives a file to a stranger.
 - **The pod.** One proxy per resource, the Service and the NetworkPolicy open
   to the proxies only, the route and its metadata paths.
 
@@ -40,3 +43,23 @@ option nobody passes is not added.
   charts had. Differences between them that were accidental are gone.
 - The library's templates take a dict and return one object or container. A
   chart keeps its own Deployment: that is where the servers differ.
+- A file link is a random number whose hash the process remembers. Roads not
+  taken:
+  - *Signed links* need a key to keep and rotate, and one use still needs a
+    list of the used ones; the list alone does both. The price: a restart ends
+    every link, and the links belong to one process.
+  - *Links of the storage vendor* work only for what already lies there, can be
+    used many times, cannot be ended early, and give the storage's names to the
+    caller.
+  - *The bytes through the model* (base64 in a tool call) cost tokens for
+    every few characters, fit only small files, and may arrive changed.
+- A link's end decides when a transfer may start. What moves then may finish: a
+  large file must not be cut after ten minutes of steady progress. That is a
+  request that already runs, and an upload in parts whose first part arrived
+  in time: each next part, in order, within a minute of the one before; a
+  start from 0, a gap or an overlap gets the answer of any ended link. All of
+  it ends 6 hours after the link's end, so nothing lives for days. What stalls
+  is cut, and `Close` cuts everything.
+- A download counts as whole when the server has written all of it to the
+  connection. HTTP has no receipt, so a connection that breaks in the last
+  buffers can use the link up; the caller then asks for a new one.

@@ -10,6 +10,7 @@ pod and checks no token itself.
 | `tool` | cleaning and fencing third-party text, errors safe to return and to log, paging cursors, tool annotations |
 | `secretfile` | secrets from files, never from flags or the environment |
 | `upstream` | client of a JSON API behind one token |
+| `transfer` | one-time links, so that a file goes between a server and the caller's disk with one `curl`, not through the model |
 | `mcptest` | calling a server's tools from a test; checking it survives a restart |
 | `charts/mcp-lib` | Helm library chart: proxy container, probes, Service, NetworkPolicy, HTTPRoute |
 
@@ -71,6 +72,15 @@ func main() {
   (`tool.Fail(..., err, "code", connect.CodeOf(err).String())`).
 - Every name and text from outside goes through `tool.Line` or `Fence.Wrap`.
 - A cursor is not signed. Put into it only a position the caller may choose.
+- A link of `transfer` is its own credential. Serve its path without the token
+  check, keep the path out of access logs, give `Grant.Until` the end of the
+  caller's token, and call `Close` when the server stops.
+- A link's end (`Grant.TTL`, `Grant.Until`) says when a transfer may start,
+  not when it is over: a running request may finish, and an upload in parts
+  goes on while each next part follows within a minute, for at most 6 hours
+  past the end.
+- The links live in one process: a server with links runs one replica, or its
+  front door sends a link back to the process that made it.
 
 ## The chart library
 
