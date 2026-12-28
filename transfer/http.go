@@ -32,6 +32,9 @@ type request struct {
 	l   *link
 
 	bytes int64 // moved by this request
+	// handed is what a download gave to the connection, with the chunk that
+	// failed: the caller may have some of that one too.
+	handed int64
 }
 
 // ServeHTTP serves the links: GET and HEAD of a download, PUT of an upload.
@@ -128,6 +131,7 @@ func (reg *Registry) release(q *request) {
 	if l.sink == nil {
 		l.started = false
 	}
+	l.bytes += q.bytes
 	if q.bytes > 0 {
 		l.moved = time.Now()
 	}
@@ -138,10 +142,13 @@ func (reg *Registry) release(q *request) {
 			reg.remove(l) // the request's own event said why
 		}
 	}
-	gone := l.gone
+	gone, why := l.gone, ReasonExpired
+	if reg.closed {
+		why = ReasonClosed
+	}
 	reg.mu.Unlock()
 	if gone {
-		l.discard()
+		reg.finish(l, why)
 	}
 }
 
@@ -172,6 +179,7 @@ func (q *request) closed() bool {
 func (q *request) used(reason string, whole bool) {
 	if whole {
 		q.reg.mu.Lock()
+		q.l.whole = true
 		q.reg.remove(q.l)
 		q.reg.mu.Unlock()
 	} else if q.closed() {
@@ -219,8 +227,8 @@ func rangeFrom(s string) (int64, bool) {
 func (q *request) get() {
 	l, d, h := q.l, q.l.down, q.w.Header()
 	from, partial := rangeFrom(q.r.Header.Get("Range"))
-	// A range may go back, not skip: else the end alone would count as the
-	// whole file.
+	// A range may go back, not skip past what was handed out: else the end
+	// alone would count as the whole file.
 	if partial && (from > l.sent || from >= d.Size) {
 		h.Set("Content-Range", "bytes */"+strconv.FormatInt(d.Size, 10))
 		q.fail(http.StatusRequestedRangeNotSatisfiable, ReasonOrder,
@@ -249,7 +257,7 @@ func (q *request) get() {
 	q.w.WriteHeader(status)
 
 	reason := q.send(src, from)
-	l.sent = max(l.sent, from+q.bytes)
+	l.sent = max(l.sent, from+q.handed)
 	if reason != ReasonComplete {
 		// The answer is shorter than announced, so the connection is closed.
 		q.used(reason, false)
@@ -269,6 +277,7 @@ func (q *request) send(src io.Reader, from int64) string {
 			if !q.arm(q.rc.SetWriteDeadline) {
 				return ReasonClosed
 			}
+			q.handed += int64(n)
 			if _, werr := q.w.Write(buf[:n]); werr != nil {
 				return ReasonBroken
 			}
