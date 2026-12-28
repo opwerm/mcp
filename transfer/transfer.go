@@ -133,6 +133,11 @@ type Sink interface {
 const (
 	Made = "made"
 	Used = "used"
+	// Ended closes a link that was not used whole: it ran out of time, or the
+	// Registry was closed. Each link made gets exactly one closing event,
+	// either this or the Used one with Whole. It comes after the link's last
+	// request has returned.
+	Ended = "ended"
 
 	Down = "download"
 	Up   = "upload"
@@ -154,7 +159,7 @@ const (
 
 // Event is what Audit is told.
 type Event struct {
-	Type      string // Made or Used
+	Type      string // Made, Used or Ended
 	Number    string // names the link; not derived from its secret
 	Direction string // Down or Up
 	Caller    []string
@@ -163,10 +168,10 @@ type Event struct {
 	Size      int64  // the file's size; 0 if an upload does not say
 	End       time.Time
 
-	// Of a Used event.
-	Bytes  int64  // moved by this request
+	// Of a Used event; Bytes and Reason also of an Ended one.
+	Bytes  int64  // moved by this request; Ended: by all requests together
 	Whole  bool   // the whole file went through: the link is used up
-	Reason string // one of the Reason constants
+	Reason string // a Reason constant; Ended: ReasonExpired or ReasonClosed
 }
 
 // Link is one link. Printing, logging or encoding it does not show the secret;
@@ -229,6 +234,8 @@ type link struct {
 	// the upload may go on past it.
 	started bool
 	moved   time.Time // when a request that brought bytes last returned
+	bytes   int64     // moved by the requests that have returned
+	whole   bool      // the file went through
 
 	// Owned by the request that made the link busy, and by whoever ends a
 	// link that is not.
@@ -430,7 +437,17 @@ func (r *Registry) expire(l *link) {
 	if dies {
 		r.tell(l, Event{Type: Used, Reason: ReasonExpired})
 	}
+	r.finish(l, ReasonExpired)
+}
+
+// finish drops what a gone link holds and, unless the file went through, tells
+// Audit that the link ended. It is called once for each link, when no request
+// holds it any more.
+func (r *Registry) finish(l *link, why string) {
 	l.discard()
+	if !l.whole {
+		r.tell(l, Event{Type: Ended, Bytes: l.bytes, Reason: why})
+	}
 }
 
 // discard drops what a gone link still holds.
@@ -466,7 +483,7 @@ func (r *Registry) Close() {
 	}
 	r.mu.Unlock()
 	for _, l := range idle {
-		l.discard()
+		r.finish(l, ReasonClosed)
 	}
 	r.work.Wait()
 }

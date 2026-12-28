@@ -22,6 +22,25 @@ func DownloadCommand(link Link, name string) string {
 	return "curl -sSg --fail --no-clobber -o " + quote("./"+safeName(name)) + " " + quote(link.URL())
 }
 
+// ResumeCommand is the curl line that goes on with a download that broke off:
+// it asks for what the file of DownloadCommand lacks, and fetches the whole
+// file if there is none. It works while the link lives: until its end, and
+// until the file went through once.
+//
+// It goes on with whatever file has that name. DownloadCommand saves under
+// another name (name.1) if the name was taken: then this line is not for that
+// download.
+//
+// On a link that is used up or ended, curl fails with 404 and leaves the file
+// as it is, so a complete file also gets that error. curl takes a 416 answer
+// to a resume for "already complete" and succeeds without writing: so it does
+// if the file is complete and the server has not noticed, but also if the file
+// is longer than what the link has sent, which then is some other file. Where
+// it matters, check the size or the hash.
+func ResumeCommand(link Link, name string) string {
+	return "curl -sSg --fail -C - -o " + quote("./"+safeName(name)) + " " + quote(link.URL())
+}
+
 // UploadCommand is the sh command that sends the local file at path to link.
 // size is the file's length, or -1 if not known. A file of at most PartSize
 // takes one curl line; else it is a loop that sends parts, in a subshell.

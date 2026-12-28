@@ -31,7 +31,7 @@ func (e *events) deaths(t *testing.T) int {
 	defer e.mu.Unlock()
 	n := 0
 	for _, ev := range e.list {
-		if ev.Reason == transfer.ReasonExpired {
+		if ev.Type != transfer.Ended && ev.Reason == transfer.ReasonExpired {
 			if ev.Type != transfer.Used || ev.Whole {
 				t.Errorf("%+v", ev)
 			}

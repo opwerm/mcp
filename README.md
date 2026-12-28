@@ -79,6 +79,11 @@ func main() {
   not when it is over: a running request may finish, and an upload in parts
   goes on while each next part follows within a minute, for at most an hour
   past the end.
+- A download that broke off goes on with `ResumeCommand`, while the link lives.
+  Read its comment: curl can report success without writing anything.
+- `Audit` gets one closing event for each link: `Used` with `Whole`, or
+  `Ended` for a link that was not used whole. A restart without `Close` tells
+  none.
 - The links live in one process: a server with links runs one replica, or its
   front door sends a link back to the process that made it.
 

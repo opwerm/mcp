@@ -63,3 +63,6 @@ option nobody passes is not added.
 - A download counts as whole when the server has written all of it to the
   connection. HTTP has no receipt, so a connection that breaks in the last
   buffers can use the link up; the caller then asks for a new one.
+- A download that goes on may start anywhere within what was handed to the
+  connection, the chunk that failed included: the caller's disk may hold part
+  of it.
