@@ -58,7 +58,7 @@ option nobody passes is not added.
   request that already runs, and an upload in parts whose first part arrived
   in time: each next part, in order, within a minute of the one before; a
   start from 0, a gap or an overlap gets the answer of any ended link. All of
-  it ends 6 hours after the link's end, so nothing lives for days. What stalls
+  it ends an hour after the link's end, so nothing lives for days. What stalls
   is cut, and `Close` cuts everything.
 - A download counts as whole when the server has written all of it to the
   connection. HTTP has no receipt, so a connection that breaks in the last

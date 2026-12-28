@@ -39,7 +39,7 @@ const (
 	maxPerCaller = 16
 	// overrun is how long past a link's end anything may still run: an upload
 	// in parts that keeps moving, or a request that began in time.
-	overrun = 6 * time.Hour
+	overrun = time.Hour
 )
 
 // Refusals to make a link.
@@ -78,7 +78,7 @@ type Grant struct {
 	// A request that began before the end may finish after it. An upload in
 	// parts whose first part arrived before the end may also go on: each next
 	// part, in order, within a minute of the one before. Nothing of a link
-	// runs longer than 6 hours past its end.
+	// runs longer than an hour past its end.
 	TTL time.Duration
 }
 

@@ -77,7 +77,7 @@ func main() {
   caller's token, and call `Close` when the server stops.
 - A link's end (`Grant.TTL`, `Grant.Until`) says when a transfer may start,
   not when it is over: a running request may finish, and an upload in parts
-  goes on while each next part follows within a minute, for at most 6 hours
+  goes on while each next part follows within a minute, for at most an hour
   past the end.
 - The links live in one process: a server with links runs one replica, or its
   front door sends a link back to the process that made it.

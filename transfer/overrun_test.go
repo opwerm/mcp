@@ -209,7 +209,7 @@ func TestLastEndOfParts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		last := l.End.Add(6 * time.Hour)
+		last := l.End.Add(time.Hour)
 		n := 0
 		for time.Now().Before(last) {
 			want(t, sendPart(r, l.URL(), n), http.StatusAccepted)
